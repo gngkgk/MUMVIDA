@@ -1,0 +1,6 @@
+*.out
+*.vvp
+*.vcd
+*.lxt
+.DS_Store
+sim/

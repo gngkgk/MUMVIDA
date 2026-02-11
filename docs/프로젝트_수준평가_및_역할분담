@@ -1,0 +1,339 @@
+# 프로젝트 수준 평가 및 두 명 역할 분담 계획
+
+---
+
+## 📊 아이디어 수준 평가
+
+### 1. 독창성 (Novelty) 평가
+
+**등급: ★★★★☆ (4/5점 - Master's Level)**
+
+#### 강점
+1. **문제 정의의 정확성**
+   - "연산 유연성 ↔ 메모리 공급 복잡성" 딜레마를 명확히 정의
+   - 기존 연구에서 무시하던 근본적인 bottleneck 발견
+   
+2. **해결책의 통합성 (Integration)**
+   - 두 아이디어가 독립적이지 않고 상호 의존적 (Symbiotic)
+   - 기존: 연산 구조만 고민 or 메모리만 고민
+   - 제안: Co-design으로 두 가지를 동시에 해결
+   
+3. **자율주행 시나리오와의 매칭**
+   - "고속도로 모드 vs 돌발 상황" 시나리오가 설득력 있음
+   - 단순한 기술 설명이 아닌 실제 적용 사례
+
+#### 약점
+1. **개별 기술의 참신도**
+   - Reconfigurable SA: 엣지 AI 칩에서 연구 중
+   - Multi-bank SRAM + Direct Skewing: TPU, NVDLA 등에서 표준 기술
+   - 개별로는 novelty 낮지만, **통합 방식**이 novel
+
+2. **구현 난이도 예측 부족**
+   - Mode transition 시 pipeline hazard 관리 (예상보다 복잡)
+   - AGU의 복잡도 (Address 생성 로직)
+
+### 2. 기술 깊이 (Technical Depth) 평가
+
+**등급: ★★★★☆ (4/5점 - Advanced Master's)**
+
+#### 분석된 항목
+- ✅ 문제 정의: 심층적
+- ✅ 시스템 아키텍처: 계층별로 명확
+- ✅ 설계 trade-off: 여러 선택지와 분석 포함
+- ✅ 평가 계획: 3가지 정량화 지표 제시
+
+#### 미흡한 항목
+- ⚠️ **Power modeling**: 추정치만 있음 (실제 계산 부재)
+- ⚠️ **Timing analysis**: 타이밍 마진 분석 부족
+- ⚠️ **Software-Hardware Interface**: 컴파일러-하드웨어 프로토콜 구체화 부족
+- ⚠️ **Failure mode analysis**: Mode transition 실패 시 복구 방법 없음
+
+### 3. 구현 가능성 (Feasibility) 평가
+
+**등급: ★★★★☆ (4/5점 - Ambitious but Doable)**
+
+#### 가능한 이유
+1. **기본 구성 요소는 검증됨**
+   - Systolic Array: 수십 년 검증
+   - Multi-bank SRAM: Commercial 칩에서 사용 중
+   - FSM: 표준 설계 패턴
+
+2. **구현 규모가 적당함**
+   - 4×4 SA 정도면 현실적
+   - SRAM 4-8 banks 정도는 제어 가능
+
+#### 위험 요소
+1. **Integration complexity** (실제 가장 큰 위험)
+   - 각 개별 부품은 쉬운데, 합치는 과정에서 예상 밖의 문제 발생
+   - 예: Mode transition 중 in-flight 데이터 충돌
+
+2. **타이밍 마진 부족 가능성**
+   - ±0.5 사이클이라는 요구사항이 엄격함
+   - 실 구현에서 더 큰 마진 필요할 수 있음
+
+3. **컴파일러-하드웨어 동기화**
+   - 컴파일러가 Bank-friendly 레이아웃 생성하도록 강제해야 함
+   - 이 부분 구현 미흡 시 전체 성능 약화
+
+### 4. 비교 분석
+
+#### 같은 수준의 다른 석사 논문들
+- **Typical Master's Thesis**: 2-3개 최적화 기법, 한정된 영역
+- **This Proposal**: 4-5개의 통합 기법, 시스템 전체 아우름 → **더 높은 수준**
+
+#### 국제 학술지 게재 가능성
+- **ISCA, MICRO, ASPLOS**: 어려움 (매우 높은 기준)
+- **TCAD, TODAES, ICS**: 가능 (적절한 구현 + 평가 시)
+- **국내 학위 논문**: 매우 강함
+
+---
+
+## 👥 두 명 역할 분담 제안
+
+### 시나리오: 24개월 석사 과정, 2명 (A, B)
+
+### Phase 1: 설계 및 검증 (Month 1-4)
+
+#### A: **아키텍처 리더** (Compute & Control Path Lead)
+**역할: 연산 구조와 제어 로직 설계**
+
+**Month 1-2: 상세 설계**
+- Dual-Mode Systolic Array의 구체적 회로 설계
+- Weight Forwarding Path 설계 및 타이밍 분석
+- FSM 상태도 작성 (8-12개 상태)
+- Mode transition 중 hazard 관리 방안 (Pipeline flush, bypass logic)
+- MUX tree 설계 및 레이아웃
+
+**Month 3: RTL 설계 (초기)**
+- `dual_mode_sa.sv`: Systolic Array 기본 구조
+- `fsm_controller.sv`: Mode switching handler
+- `weight_forwarding_unit.sv`: 가중치 전달 로직
+- 시뮬레이션 테스트벤치
+
+**Month 4: 검증**
+- Mode transition 정확성 검증
+- 다양한 행렬 크기에서 계산 정확도 확인
+- Timing report 분석
+
+**산출물:**
+- 아키텍처 상세 설계 문서 (20-30페이지)
+- RTL 코드 약 3000-4000 라인
+- Waveform 기반 검증 보고서
+
+---
+
+#### B: **메모리 리더** (Memory Subsystem Lead)
+**역할: 메모리 시스템과 데이터 경로 설계**
+
+**Month 1-2: 상세 설계**
+- Bank-per-Row SRAM 구조 설계 (Physical layout 고려)
+- Multi-pattern Read Controller 설계
+- Address Generation Unit (AGU) 알고리즘
+- Mode별 읽기 패턴 정의 및 검증
+- Skewing 타이밍 계산 (±0.5 사이클 확보 방법)
+
+**Month 3: RTL 설계 (초기)**
+- `multi_bank_sram.sv`: 4-8 banks로 분할된 SRAM
+- `agu_controller.sv`: Address 생성 및 Skewing 타이밍
+- `sram_interface.sv`: Bank 읽기 신호 생성
+- 타이밍 검증 테스트벤치
+
+**Month 4: 검증**
+- Direct Skewing 정확성 (±0.5 사이클 내 달성 여부)
+- DRAM → PE 경로의 End-to-End 타이밍
+- Bank conflict 상황 시뮬레이션
+
+**산출물:**
+- 메모리 서브시스템 설계 문서 (15-20페이지)
+- RTL 코드 약 2000-3000 라인
+- Timing 분석 리포트
+
+---
+
+### Phase 2: 통합 및 최적화 (Month 5-10)
+
+#### A+B: **협력 기간** (Handoff Point)
+
+**Month 5: 통합**
+- `top_soc.sv` 통합: A의 compute path + B의 memory subsystem
+- Interface 정의 및 검증
+- Control signal 동기화
+- Simulation 병렬 실행
+
+**Month 6-7: 최적화**
+- A의 담당: Datapath 최적화, 성능 향상
+  - MUX tree 병렬화
+  - Critical path 단축
+  - Power gating 추가
+  
+- B의 담당: 메모리 효율 최적화
+  - SRAM 면적 최소화
+  - Bank access 패턴 분석
+  - Prefetching 로직 추가
+
+**Month 8: 통합 시뮬레이션**
+- 전체 칩 레벨 시뮬레이션
+- 다양한 워크로드 (ResNet, BERT, MobileNet) 실행
+- 성능 메트릭 수집
+
+**Month 9-10: 검증**
+- 면적 효율성 확인 (버퍼 30% 감소?)
+- DRAM 대역폭 절약 (30-40% 달성?)
+- PE 가동률 (90%+ 달성?)
+
+**산출물:**
+- 통합 설계 문서 (10페이지)
+- 전체 RTL 코드 (5000-7000 라인)
+- Performance 평가 보고서
+
+---
+
+### Phase 3: 논문 작성 및 마무리 (Month 11-24)
+
+#### A: **시스템 아키텍처 & 평가 담당**
+**Month 11-18:**
+- 논문 구성 및 개요 작성
+- 문제 정의 및 배경 (이미 완성됨)
+- 제안 아키텍처 설명 (전체 그림)
+- 성능 평가 섹션 작성
+- 결과 그래프 제작 및 분석
+
+**Month 19-24:**
+- 논문 리뷰 및 수정
+- 발표 자료 준비
+- 심사 질문 예상 및 답변 준비
+
+**산출물:**
+- 논문 약 80-100페이지
+- 발표 슬라이드 50-60장
+
+---
+
+#### B: **구현 세부사항 & 비교 분석 담당**
+**Month 11-18:**
+- 하드웨어 구현 세부사항 (Chapter 3-4)
+- RTL 설계 설명 및 코드 snippet
+- Multi-bank SRAM 구현 상세 분석
+- 기존 기법과의 비교 분석 (TPU, NVDLA 등)
+- Limitation 및 Future work 작성
+
+**Month 19-24:**
+- 논문 기술 내용 검수
+- 부록 (RTL, 타이밍 분석, 시뮬레이션 결과)
+- 관련 논문 조사 및 인용 정리
+
+**산출물:**
+- 기술 상세 섹션 (20-30페이지)
+- RTL 코드 부록
+- 상세 설계 문서
+
+---
+
+## 📋 세부 분담표
+
+| 항목 | A (Compute) | B (Memory) | 공동 |
+|------|-----------|-----------|------|
+| **아키텍처 설계** | Compute path, FSM, MUX | Memory path, AGU, SRAM | Interface 정의 |
+| **RTL 코딩** | SA, Controller (60%) | SRAM, AGU (60%) | Top module |
+| **시뮬레이션** | Functional 검증 (70%) | Timing 검증 (70%) | Integration |
+| **성능 평가** | Throughput, Latency | Bandwidth, Area | 결과 통합 |
+| **논문 작성** | 전체 구조, 평가 | 기술 상세, 비교 | 서론, 결론 |
+
+---
+
+## ⏰ 일정 및 마일스톤
+
+```
+Month 1-4:   [설계 및 초기 RTL]  ← 각자 담당 영역 완성
+             └─ A: Compute path ✓
+             └─ B: Memory path ✓
+
+Month 5:     [통합 시작]
+             └─ Interface 정의 ✓
+             
+Month 6-7:   [최적화]
+             └─ A: Datapath 최적화
+             └─ B: Memory 최적화
+
+Month 8-10:  [검증 및 평가] ← 1차 평가 지점
+             └─ 시뮬레이션 완료 ✓
+             └─ 성능 메트릭 수집 ✓
+
+Month 11-18: [논문 작성]
+             └─ A: 전체 구조, 평가 작성
+             └─ B: 기술 상세, 비교 작성
+
+Month 19-24: [최종 검수 및 발표 준비]
+             └─ 전체 논문 검수 ✓
+             └─ 발표 준비 ✓
+```
+
+---
+
+## 💡 협력 시 주의사항
+
+### 1. **인터페이스 명확화** (매우 중요!)
+- Month 1 말에 A-B가 정확히 합의해야 할 사항:
+  - Mode signal (3-4 bit)
+  - Address bus 너비
+  - Data bus 너비
+  - Ready/Valid handshake 신호
+  - 타이밍 요구사항
+  
+**제안:** 3-4일 회의로 Interface spec 문서 작성
+
+### 2. **정기적 동기화** (주 1회)
+- A와 B가 주 1회 30분 (금요일 오후)
+- 주요 의제:
+  - 이번 주 진행사항 공유
+  - 예상 문제 공유
+  - 다음 주 계획
+  
+### 3. **코드 통합 전략**
+- Version control 필수 (Git)
+- A와 B의 모듈을 독립적으로 유지
+- `top_soc.sv`는 공동 관리
+- 주 2회 merge and test
+
+### 4. **병목 관리**
+- **가장 위험한 부분**: Mode transition 중 hazard 관리
+  - A와 B가 모두 관심 가져야 함
+  - Month 5-6에 특별 검증 세션 할당
+
+### 5. **역할 충돌 방지**
+- **A의 책임**: "얼마나 빨리 연산할 것인가?"
+- **B의 책임**: "데이터를 얼마나 빨리 공급할 수 있는가?"
+- **공동 책임**: "두 가지가 성공적으로 작동하는가?"
+
+---
+
+## 🎯 성공 기준
+
+### 최소 요구사항 (반드시 달성)
+- ✅ 두 가지 모드 (Coupled/Decoupled) 정상 동작
+- ✅ Direct Skewing으로 FIFO 제거 (또는 최소화)
+- ✅ 기존 방식 대비 면적 < 110% (5% 증가 이내)
+- ✅ 3가지 성능 메트릭 정량화
+
+### 목표 요구사항 (최종 평가)
+- ⭐ 면적 30% 감소 달성
+- ⭐ DRAM 대역폭 30% 절약 달성
+- ⭐ PE 가동률 90%+ 달성
+- ⭐ Mode transition < 2 사이클
+
+### 스트레치 목표 (추가 평가)
+- 💎 Power 15% 효율 개선 달성
+- 💎 자율주행 실제 워크로드 테스트
+- 💎 학술지 투고 및 게재
+
+---
+
+## 📝 최종 조언
+
+이 프로젝트는 **"두 사람이 각자 전문성을 가지고, 끝에서 만나는 구조"**이다.
+
+**A는 "속도" 전문가**, **B는 "효율" 전문가**로 생각하되,
+**Month 5에 합칠 때 "조화"를 이루도록 설계**해야 한다.
+
+가장 중요한 것: 
+> **"인터페이스를 먼저 정하고 코딩해라. 그래야 합칠 때 문제가 적다."**

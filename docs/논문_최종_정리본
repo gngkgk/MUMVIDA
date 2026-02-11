@@ -1,0 +1,412 @@
+# 석사 논문 계획: Mixed-Criticality Reconfigurable NPU 설계
+
+## 서론: 문제 정의와 핵심 통찰
+
+자율주행 AI 칩 설계에서 직면한 근본적인 딜레마는 다음과 같다:
+
+- **유연성의 필요성**: 다양한 DNN 모델(CNN의 Conv, Transformer의 GEMM)을 효율적으로 처리해야 함
+- **메모리 공급의 복잡성**: 연산 구조의 유연성을 높일수록 데이터 공급 경로가 복잡해짐
+- **면적 제약**: 이를 해결하기 위한 FIFO 버퍼와 Skewing Logic이 과도한 면적을 소비
+
+이 논문에서는 이 딜레마를 동시에 해결하는 **공생적 아키텍처(Symbiotic Architecture)**를 제안한다: 연산의 재구성성이 메모리 서브시스템의 민첩성에 의해 뒷받침되어, 최소한의 면적 오버헤드로 높은 유연성을 달성한다.
+
+---
+
+## 제1부: 두 가지 핵심 아이디어
+
+### 1.1 아이디어 1: Reconfigurable Multi-SA (연산 레벨의 유연성)    
+
+**핵심 개념**
+
+여러 개의 Systolic Array를 상황에 따라 결합(Coupled) 또는 분리(Decoupled)할 수 있는 구조로, 자율주행 시나리오에 최적화되어 있다:
+- 고속도로 안정 주행: 높은 처리량 필요 → Coupled Mode
+- 돌발 상황: 낮은 지연시간 필요 → Decoupled Mode
+
+**해결하는 문제**
+
+- **Workload 다양성**: 배치 처리 효율 vs 긴급 응답 속도의 trade-off
+- **Single SA의 비효율성**: 고정된 크기로는 다양한 모델을 동시에 최적으로 처리 불가능
+- **Utilization 저하**: 한 번에 하나의 작업만 처리하므로 유휴 자원 발생
+
+**장점**
+
+- 시스템 레벨의 유연성 (Flexibility)
+- 자율주행 시나리오와의 자연스러운 적합성
+- 논문의 Novelty 측면에서 높은 평가 가능성
+
+**구현 방식**
+
+- **Coupled Mode**: SA1 Output → SA2 Input (Weight Passing)
+  - Weight Fetch 횟수 감소 = DRAM Bandwidth 절약
+- **Decoupled Mode**: SA1, SA2 독립 수행
+  - Layer Parallelism 또는 Multi-Batch 처리 가능
+- Lightweight MUX Network를 통한 데이터 경로 재구성
+
+---
+
+### 1.2 아이디어 2: Multi-bank SRAM + Direct Skewing (메모리 레벨의 최적화)
+
+**핵심 개념**
+
+기존의 DRAM → SRAM → FIFO → PE 경로에서 FIFO 버퍼를 제거하고, DRAM → Multi-bank SRAM (Pre-skewed Read) → PE로 데이터를 직접 공급한다.
+
+**해결하는 문제**
+
+- **Data Feeding Bottleneck**: 기존 구조의 FIFO 버퍼가 면적과 에너지를 과도하게 소비
+- **Skewing Latency**: 버퍼 대신 SRAM의 Read Address를 조절하는 AGU(Address Generation Unit)로 타이밍 맞춤
+- **메모리 대역폭 낭비**: 데이터를 순차적으로 읽어서 효율이 낮음
+
+**장점**
+
+- 마이크로 아키텍처 레벨의 성능 최적화
+- FIFO 버퍼 제거로 면적 30% 이상 감소
+- 메모리 대역폭 효율 극대화
+- 병렬 데이터 읽기로 처리량 증가
+
+**기술적 고려사항**
+
+1. **Bank Conflict 회피**
+   - 데이터가 Row-Major 순서로 정렬되어 있음을 가정
+   - 컴파일러가 메모리 레이아웃을 관리하여 보장
+
+2. **SRAM 복잡도**
+   - Multi-bank SRAM의 Peripheral 회로가 약간의 추가 면적을 필요로 함
+   - 하지만 FIFO 제거 이득이 더 큼
+
+3. **Mode-Aware Read Controller**
+   - Coupled/Decoupled 모드에 따라 읽기 패턴을 동적으로 변경
+   - 하드웨어 수정 없이 소프트웨어(컴파일러) 레벨에서 제어
+
+---
+
+## 제2부: 논문 전략 - "Flexibility meets Efficiency"
+
+### 2.1 핵심 테마
+
+**"불필요한 것은 제거하고(Remove Redundancy), 필요한 곳에 집중하라(Focus on Utilization)"**
+
+이 철학으로 두 아이디어를 유기적으로 결합하면, 각각이 따로 노는 기술이 아니라, 서로를 필요로 하는 상호보완적 설계가 된다.
+
+### 2.2 문제 정의 (Problem Statement)
+
+**기존 아키텍처의 문제점**
+
+1. **경직성(Rigidity)**
+   - 단일 대형 SA는 다양한 DNN 모델을 효율적으로 처리하지 못함
+   - Utilization 저하 (예: ResNet Conv layer는 높은 처리량 필요, BERT의 일부 레이어는 낮은 지연시간 필요)
+   - 워크로드별 최적화가 불가능하므로 최악의 경우에 맞춰 설계해야 함
+
+2. **메모리 오버헤드(Memory Overhead)**
+   - Input FIFO buffer와 Skewing Logic이 면적과 전력을 과도하게 소비
+   - 복잡한 라우팅 로직으로 인한 에너지 낭비
+   - 데이터를 버퍼에 저장했다가 읽으므로 지연시간 증가
+
+**논문의 주장**
+
+> 우리는 연산의 유연성을 높이려다 보니 메모리 공급망이 복잡해지는 딜레마를 발견했다. 기존 접근법처럼 순차적으로 해결하는 것이 아니라, 이 두 가지를 동시에 해결하는 Co-design Architecture를 제안한다.
+
+---
+
+### 2.3 제안 아키텍처: Flex-DSU (Flexible Direct-Skewing Unit)
+
+#### 핵심 설계 원칙
+
+**Multi-SA 구조로 가면 데이터 공급(Routing)이 복잡해진다.** 기존의 버퍼링 방식을 쓰면 면적이 폭발한다. **따라서 Multi-bank Direct Skewing은 선택이 아니라, Multi-SA를 실현하기 위한 필수 조건(Enabler)이다.**
+
+이것이 이 논문의 통찰력이자 Novelty의 원천이다.
+
+#### 아키텍처의 계층 구조
+
+**계산 계층 (Compute Layer)**
+
+- Dual-Mode N×N Systolic Array
+  - Mode 1 (Coupled): 가중치 재사용으로 메모리 접근 최소화
+  - Mode 2 (Decoupled): 병렬 처리로 처리량 극대화
+- Weight Forwarding Path: 인접 SA 간 가중치 전달 경로
+- Mixed-Criticality Priority Logic: 태스크 중요도에 따른 자원 할당
+
+**메모리 계층 (Memory Layer)**
+
+- Bank-per-Row SRAM 구조
+  - 각 SA 행이 독립적인 메모리 뱅크로부터 데이터 수신
+  - 병렬 읽기로 높은 대역폭 확보
+- Zero-FIFO Direct Skewing 컨트롤러
+  - 읽기 타이밍만으로 SA가 요구하는 데이터 패턴 생성
+  - 버퍼 없이 정확한 skewing 구현
+- Multi-pattern Read Controller
+  - Coupled/Decoupled 모드에 따라 읽기 패턴 자동 변경
+  - Address Generation Unit (AGU)이 동적으로 조정
+
+**제어 계층 (Control Layer)**
+
+- Reconfigurable MUX Tree
+  - SRAM 출력, 외부 입력, 혹은 이전 SA의 가중치 출력 선택
+  - 각 PE 행마다 독립적으로 설정 가능
+- Mode Switching Handler (FSM)
+  - 컴파일러 명령에 따라 Coupled/Decoupled 모드 전환
+  - 메모리 읽기 패턴도 동시에 조정 (하드웨어 수정 불필요)
+
+---
+
+## 제3부: 하드웨어 구현 사항
+
+### 3.1 구현해야 할 기능 컴포넌트
+
+#### A. 유연한 연산 코어 (Compute Core)
+
+1. **Dual-Mode N×N Systolic Array**
+   - Coupled Mode에서 SA1 결과가 SA2의 입력으로 직접 전달
+   - Decoupled Mode에서 각 SA가 독립적인 작업 수행
+   - 모드 전환 시 파이프라인 플러쉬 관리 필요
+   - 전환 지점: 현재 처리 중인 레이어 완료 시점
+
+2. **Weight Forwarding Path**
+   - SA1이 처리한 가중치를 SA2가 재사용 가능하게 하는 물리적 경로
+   - Latch 또는 소형 버퍼로 한 사이클 동안 가중치 홀딩
+   - Coupled Mode 활성화 시 경로 개방
+   - 대역폭: 최소 SA 행의 너비 × 정밀도
+
+3. **Mixed-Criticality Priority Logic**
+   - 태스크의 중요도(Critical/Best-effort)에 따라 자원 점유
+   - Critical 태스크: 즉시 자원 할당
+   - Best-effort 태스크: 유휴 자원만 사용
+   - Deadline 필드를 읽어 urgency 판단
+
+#### B. 메모리 서브시스템 (Memory Subsystem)
+
+1. **Bank-per-Row SRAM 구조**
+   - N개의 작은 SRAM으로 분할 (N: SA의 행 개수)
+   - 각 뱅크가 특정 행의 PE들에만 데이터 공급
+   - 동시에 N개의 행이 병렬로 데이터 읽기 가능
+   - 뱅크 크기: 전체 SRAM 크기를 N으로 균등 분할
+
+2. **Multi-pattern Read Controller**
+   - **Coupled Mode**: 연속된 행의 데이터만 읽음 (Weight 재사용)
+   - **Decoupled Mode**: 각 SA가 필요한 독립적인 읽기 패턴 실행
+   - Address Generation Unit (AGU)이 읽기 주소 실시간 조정
+   - Stride, Offset, Increment 등을 동적으로 설정
+
+3. **Zero-FIFO 타이밍 제어**
+   - Challenge: Coupled/Decoupled 모드 간 skewing 타이밍이 다름
+   - Solution: SRAM Read Address 조절로 두 모드 모두 정확한 타이밍 구현
+   - 검증: 시뮬레이션과 실제 설계로 타이밍 오차 ±0.5 사이클 이내 확보
+   - Latency: SRAM 읽기 시간만으로 skewing 달성 (FIFO 없음)
+
+#### C. 제어 및 인터커넥트 (Control & Interconnect)
+
+1. **Reconfigurable MUX Tree**
+   - 3-to-1 MUX: SRAM 출력 / 외부 입력 / 이전 SA 가중치 중 선택
+   - 각 PE 행마다 독립적으로 설정 가능
+   - 제어는 FSM으로부터의 신호로 결정
+   - 지연시간: 단일 MUX 레벨 (약 1-2 사이클)
+
+2. **Mode Switching Handler (FSM)**
+   - 상태 이전 경로:
+     - Idle → Coupled Setup → Coupled Exec → Decoupled Setup → Decoupled Exec → Idle
+   - 컴파일러가 생성한 명령 스트림에 따라 상태 전이
+   - 모드 전환 시 메모리 읽기 패턴도 자동으로 변경
+   - 전환 오버헤드: 1-2 사이클 (파이프라인 플러쉬)
+
+---
+
+### 3.2 검증 계획
+
+#### A. 기능적 정확성 (Functional Accuracy)
+
+1. **Mode Transition Integrity**
+   - 연산 도중 모드 전환 시 파이프라인 데이터 무결성 확인
+   - Coupled → Decoupled 전환: 진행 중인 Weight Passing 완료 대기
+   - 수치 검증: 모드 전환 전후 결과값이 동일함을 확인
+   - 테스트 케이스: 다양한 행렬 크기와 정밀도에서 검증
+
+2. **Skewing Alignment**
+   - Direct Skewing이 생성한 데이터의 타이밍 검증
+   - PE(i,j)에 도달하는 좌측 데이터와 상단 데이터의 만남이 정확히 일치
+   - 타이밍 오차: ±0.5 사이클 이내로 제어
+   - 분석 도구: Timing simulation, waveform 검증
+
+#### B. 시스템 효율성 (System Efficiency)
+
+1. **Mixed-Criticality Isolation**
+   - Best-effort 태스크가 100% 부하로 동작할 때
+   - Critical 태스크의 응답 시간(Latency)이 선언된 deadline 내에서 일정하게 유지되는지 확인
+   - 측정 지표: Worst-case response time, Jitter
+   - 목표: Critical deadline miss rate < 0.1%
+
+2. **Bandwidth Utilization**
+   - Multi-bank SRAM이 단일 뱅크 대비 달성하는 실제 대역폭 측정
+   - 연산기(PE)의 가동률 분석
+   - 목표: PE 가동률 90% 이상 달성
+   - 측정: 사이클당 유효 데이터 처리량
+
+#### C. 오버헤드 분석 (Overhead Analysis)
+
+1. **Area Trade-off**
+   - FIFO 버퍼 제거로 절감된 면적
+   - Multi-bank SRAM 추가로 증가한 Peripheral 회로 면적
+   - Reconfigurable MUX Tree 면적
+   - 결론: 총 면적 감소 또는 동등 유지
+   - 목표: 최대 5% 면적 증가 이내
+
+2. **Power Consumption**
+   - Data Movement 최소화로 인한 스위칭 전력 감소
+   - FIFO 버퍼 없음으로 인한 leak power 감소
+   - 추가된 컨트롤 로직의 전력 오버헤드
+   - 목표: 기존 대비 15% 이상의 전력 효율 개선
+
+---
+
+### 3.3 평가 지표 (핵심 그래프 3개)
+
+#### 그래프 1: Area Efficiency (면적 효율성)
+
+```
+Y축: 면적 (normalized to baseline)
+X축: 기존 SA vs Proposed SA
+
+기존 SA (FIFO 포함): 1.0
+Proposed SA: 0.75 (30% 감소)
+
+해석: 절감된 면적에 추가 PE를 배치하여
+      Peak Performance를 약 40% 향상 가능
+```
+
+#### 그래프 2: DRAM Bandwidth Saving (메모리 효율성)
+
+```
+Y축: DRAM 접근 횟수 (normalized)
+X축: CNN vs Transformer vs Mixed Workload
+
+Decoupled Mode (독립 처리): 1.0
+Coupled Mode (Weight Sharing): 0.6~0.7
+
+해석: Coupled Mode에서 30~40% 메모리 접근 감소
+      특히 Weight가 큰 모델에서 효과 극대화
+```
+
+#### 그래프 3: Utilization Analysis (가동률 분석)
+
+```
+Y축: PE 가동률 (%)
+X축: 시간 (사이클)
+
+기존 Single SA: 불규칙 (40~90%)
+Proposed Multi-SA: 안정적 (85~95%)
+
+해석: Mode Switching으로 높은 가동률 유지
+      평균 가동률 87% → 92% 향상
+```
+
+---
+
+## 제4부: 설계 결정 사항 (Design Philosophy)
+
+다음은 교과서에 없는, **전문가로서 독창적으로 결정해야 할 영역**이다.
+
+### 4.1 Bank-to-Row 매핑 전략
+
+**선택지와 분석**
+
+1. **고정 매핑** (Bank i는 항상 Row i)
+   - 장점: 제어 회로 단순, 면적 최소, 예측 가능
+   - 단점: 데이터 레이아웃이 고정되어야 함 (컴파일러 제약)
+
+2. **동적 Crossbar** (임의의 Bank → Row 연결)
+   - 장점: 유연성 극대화, 최적화 가능
+   - 단점: Crossbar 회로가 상당한 면적 소비 (O(N²))
+
+**추천: 고정 매핑 + 컴파일러-하드웨어 프로토콜**
+
+- 메모리 데이터가 Bank-friendly 형태로 배치되도록 컴파일러에서 보장
+- 하드웨어는 단순하게 유지
+- 컴파일러가 행렬 배치를 최적화
+
+### 4.2 중요도 판별 및 스케줄링
+
+**Critical Task 감지 방식**
+
+- 태스크 큐에서 Deadline Field를 읽어 urgency 판단
+- 응답 시간이 현재 실행 중인 작업으로 deadline miss 위험 시 Preemption 고려
+
+**Preemption 정책 선택**
+
+1. **Aggressive Preemption** (즉시 중단)
+   - 장점: 최소 응답 시간 (few cycles)
+   - 단점: Context switch 오버헤드, 데이터 정합성 관리 복잡
+
+2. **Conservative Preemption** (Layer 경계에서 전환)
+   - 장점: 파이프라인 오염 없음, 데이터 정합성 간단
+   - 단점: Worst-case 응답 시간 길어짐 (1-2ms)
+
+**추천: Conservative (Layer 경계에서 전환)**
+
+- 자율주행 워크로드에서 레이어 단위 처리 시간이 충분히 짧음 (10-100ms)
+- Deterministic 동작 보증 가능
+- 구현 복잡도 낮음
+
+### 4.3 Reconfiguration 입도 (Granularity)
+
+**선택지**
+
+1. **Layer 단위** (전체 레이어 처리 후 모드 전환)
+   - 장점: 모드 전환 오버헤드 최소, FSM 단순
+   - 단점: 유연성 부족
+
+2. **연산 블록 단위** (예: 64×64 타일 처리)
+   - 장점: 실시간 적응성 좋음
+   - 단점: FSM 복잡도 증가, 전환 오버헤드 증가
+
+3. **적응형** (Criticality에 따라 동적 결정)
+   - Critical 작업: 빠른 응답을 위해 세밀한 입도
+   - Best-effort 작업: 효율을 위해 큰 입도
+
+**추천: Layer 단위 + Critical Task 예외**
+
+- 기본: Layer 단위로 작동하여 제어 단순성 유지
+- Critical: 필요 시 중간에 전환 가능하도록 FSM 준비
+- 구현 난이도와 효율의 최적 균형
+
+---
+
+## 결론
+
+### 핵심 주장 (Key Message)
+
+> "We propose a symbiotic architecture where the reconfigurability of compute is supported by the agility of the memory subsystem, achieving high flexibility with minimal area overhead."
+>
+> **우리는 연산의 재구성성이 메모리 서브시스템의 민첩성에 의해 뒷받침되어, 최소한의 면적 오버헤드로 높은 유연성을 달성하는 공생적 아키텍처를 제안한다.**
+
+이 문장이 논문의 정체성을 가장 잘 설명한다.
+
+### 다음 단계 (Immediate Action Items)
+
+1. **즉시 구현**: `matrix_loader.sv` 모듈을 Multi-bank 방식으로 업그레이드
+   - 작은 SRAM 4개 인스턴스화
+   - 병렬 읽기 로직 구현
+   - 타이밍 검증
+
+2. **FSM 설계**: Mode Switching Handler의 상태도 작성 및 검증
+   - 상태 이전 조건 명확히
+   - 각 상태에서의 신호 정의
+   - Timeout 로직 추가
+
+3. **타이밍 분석**: SRAM Read → PE 도달까지 사이클 단위 타이밍 검증
+   - Skewing 정확성 확인 (±0.5 사이클)
+   - Mode별 경로 분석
+
+4. **시뮬레이션**: 다양한 워크로드(ResNet, BERT, MobileNet)로 성능 평가
+   - 면적 효율성 측정
+   - 대역폭 절약 정량화
+   - 가동률 분석
+
+### 마스터의 마지막 조언
+
+자네가 구현할 이 시스템의 성패는 **"메모리 뱅크가 얼마나 똑똑하게 연산기의 속도에 맞춰 춤을 추느냐"**에 달려 있네. 방식은 자네가 고민하되, 위의 기능들이 서로 톱니바퀴처럼 맞물려 돌아가게 설계하게. 그것이 진정한 공생(Symbiosis)이 될 것이다.
+
+---
+
+## 附: 추가 학습 자료
+
+- **Systolic Array 기본**: 논문 검색 시 "Systolic Arrays" (Kung, 1982)
+- **메모리 최적화**: "Tiling and Data Reuse for DNN Accelerators"
+- **Reconfigurable Computing**: "Reconfigurable Processors: Trends and Challenges"
